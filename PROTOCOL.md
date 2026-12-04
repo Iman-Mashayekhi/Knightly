@@ -1,4 +1,4 @@
-# Chess WebSocket Protocol (v1)
+# Chess WebSocket Protocol (v2)
 
 ## Connection
 
@@ -6,16 +6,20 @@
 - Transport: WebSocket, text frames
 - Encoding: JSON (UTF-8)
 
-Matchmaking is automatic: the first connection waits, the second connection is paired with it. The first player gets White, the second gets Black.
+Clients send a hello frame after connecting. A game starts when its recipient accepts an invitation. The inviter plays White.
 
 ## Message format
 
 Every message is a JSON object with a `type` field.
 
-- **Server → client** messages also include `"v"`, the protocol version (currently `1`).
+- **Server → client** messages also include `"v"`, the protocol version (currently `2`).
 - Clients should ignore unknown `type` values and unknown fields, so new features can be added without breaking old clients.
 
 ## Client → Server
+
+- Send `{"type":"hello","token":"<private profile UUID>"}` first. Reuse the token to keep the same public ID. A simultaneous connection using the same profile is rejected.
+- Send `{"type":"rename","name":"..."}` to change your display name (1–64 printable characters after trimming).
+- Send `{"type":"invite","player":"<peer ID>"}` to invite an available player. Use the same shape with `accept` or `decline` for incoming invitations, or `cancel` for outgoing ones.
 
 ### `move`
 
@@ -33,20 +37,16 @@ Errors returned if the message is rejected: `bad message`, `unknown type`, `no a
 
 ## Server → Client
 
-### `waiting`
+### Lobby messages
 
-Connected, no opponent yet.
-
-```json
-{ "v": 1, "type": "waiting" }
-```
+The server replies to hello with `{"v":2,"type":"welcome","id":"...","name":"..."}`. It broadcasts personalized `lobby` snapshots on membership, name, invitation and availability changes. Each snapshot contains a `players` array of objects with `id`, `name` and boolean `playing`, plus `incoming` and `outgoing` arrays of peer IDs.
 
 ### `start`
 
 Opponent found, game begins.
 
 ```json
-{ "v": 1, "type": "start", "color": "white", "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" }
+{ "v": 2, "type": "start", "color": "white", "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" }
 ```
 
 | Field | Type | Description |
@@ -59,7 +59,7 @@ Opponent found, game begins.
 Sent to **both** players after every accepted move.
 
 ```json
-{ "v": 1, "type": "move", "uci": "e2e4", "fen": "...", "over": false, "result": null }
+{ "v": 2, "type": "move", "uci": "e2e4", "fen": "...", "over": false, "result": null }
 ```
 
 | Field | Type | Description |
@@ -74,7 +74,7 @@ Sent to **both** players after every accepted move.
 The last client message was rejected. The game state is unchanged.
 
 ```json
-{ "v": 1, "type": "error", "message": "illegal move" }
+{ "v": 2, "type": "error", "message": "illegal move" }
 ```
 
 ### `opponent_left`
@@ -82,21 +82,7 @@ The last client message was rejected. The game state is unchanged.
 The opponent disconnected. The game is removed from the server.
 
 ```json
-{ "v": 1, "type": "opponent_left" }
-```
-
-## Example session
-
-```
-C1 -> connect
-S  -> C1: {"v":1,"type":"waiting"}
-C2 -> connect
-S  -> C1: {"v":1,"type":"start","color":"white","fen":"..."}
-S  -> C2: {"v":1,"type":"start","color":"black","fen":"..."}
-C1 -> S : {"type":"move","uci":"e2e4"}
-S  -> C1, C2: {"v":1,"type":"move","uci":"e2e4","fen":"...","over":false,"result":null}
-C2 -> S : {"type":"move","uci":"e7e5"}
-S  -> C1, C2: {"v":1,"type":"move","uci":"e7e5","fen":"...","over":false,"result":null}
+{ "v": 2, "type": "opponent_left" }
 ```
 
 ## Versioning rules
